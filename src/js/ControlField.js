@@ -317,7 +317,7 @@
                 this.base();
 
                 // update the name field
-                this.control.attr("name", this.getName());
+                Alpaca.setAttrIfChanged(this.control, "name", this.getName());
             },
 
             /**

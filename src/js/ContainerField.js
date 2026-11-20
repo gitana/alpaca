@@ -607,25 +607,26 @@
     
                     child.calculateName();
     
-                    $(child.containerItemEl).removeClass("alpaca-container-item-first");
-                    $(child.containerItemEl).removeClass("alpaca-container-item-last");
-                    $(child.containerItemEl).removeClass("alpaca-container-item-index");
-                    $(child.containerItemEl).removeClass("alpaca-container-item-key");
-    
-                    $(child.containerItemEl).addClass("alpaca-container-item");
-    
-                    if (i === 0)
+                    // native classList and conditional attribute writes: this runs for every child on every update
+                    var itemEls = $(child.containerItemEl);
+                    for (var k = 0; k < itemEls.length; k++)
                     {
-                        $(child.containerItemEl).addClass("alpaca-container-item-first");
+                        var itemEl = itemEls[k];
+                        if (itemEl.nodeType !== 1)
+                        {
+                            continue;
+                        }
+
+                        var cl = itemEl.classList;
+                        cl.remove("alpaca-container-item-index", "alpaca-container-item-key");
+                        cl.add("alpaca-container-item");
+                        cl.toggle("alpaca-container-item-first", i === 0);
+                        cl.toggle("alpaca-container-item-last", i + 1 === self.children.length);
                     }
-                    if (i + 1 === self.children.length)
-                    {
-                        $(child.containerItemEl).addClass("alpaca-container-item-last");
-                    }
-    
-                    $(child.containerItemEl).attr("data-alpaca-container-item-index", i);
-                    $(child.containerItemEl).attr("data-alpaca-container-item-name", child.name);
-                    $(child.containerItemEl).attr("data-alpaca-container-item-parent-field-id", self.getId());
+
+                    Alpaca.setAttrIfChanged(itemEls, "data-alpaca-container-item-index", i);
+                    Alpaca.setAttrIfChanged(itemEls, "data-alpaca-container-item-name", child.name);
+                    Alpaca.setAttrIfChanged(itemEls, "data-alpaca-container-item-parent-field-id", self.getId());
     
                     self.updateChildDOMWrapperElement(i, child);
     

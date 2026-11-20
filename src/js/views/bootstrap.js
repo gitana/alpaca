@@ -122,13 +122,21 @@
             //align help text with input.
             $(fieldEl).find(".help-block").addClass("col-sm-offset-3 col-sm-9");
 
-            var wrapper = $("<div></div>");
-            wrapper.addClass("col-sm-9");
+            // build these elements directly rather than from HTML strings: this runs for every control in the form
+            // and each string append costs a full HTML parse
+            var wrapper = document.createElement("div");
+            wrapper.className = "col-sm-9";
 
             $(controlEl).after(wrapper);
-            wrapper.append(controlEl);
+            $(controlEl).each(function() {
+                wrapper.appendChild(this);
+            });
 
-            $(fieldEl).append("<div style='clear:both;'></div>");
+            var clearEl = document.createElement("div");
+            clearEl.setAttribute("style", "clear:both;");
+            $(fieldEl).each(function() {
+                this.appendChild(clearEl.cloneNode(false));
+            });
         }
     };
     callbacks["container"] = function()

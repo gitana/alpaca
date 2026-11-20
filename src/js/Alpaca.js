@@ -3811,9 +3811,77 @@
 
     Alpaca.replaceWith = function(originalEl, replacementEl)
     {
-        $(originalEl).replaceWith(replacementEl);
+        // Fast path for the common case of swapping one empty placeholder element for one element.
+        // jQuery's replaceWith moves the replacement into a document fragment first and then into place, which
+        // touches the whole replacement subtree twice.  That adds up when every field in a deep form is placed
+        // this way.  A single native replaceChild does the same job in one move.
+        var o = $(originalEl);
+        var r = $(replacementEl);
+        if (o.length === 1 && r.length === 1)
+        {
+            var oNode = o[0];
+            var rNode = r[0];
+
+            if (oNode.nodeType === 1 && rNode.nodeType === 1 && oNode !== rNode && oNode.parentNode && !oNode.firstChild)
+            {
+                // keep jQuery's behavior of releasing any data or events attached to the replaced element
+                $.cleanData([oNode]);
+
+                oNode.parentNode.replaceChild(rNode, oNode);
+
+                return replacementEl;
+            }
+        }
+
+        o.replaceWith(replacementEl);
 
         return replacementEl;
+    };
+
+    /**
+     * Sets an attribute on a DOM element (or jQuery set of elements) only if its value would change.
+     *
+     * Writing an attribute makes the browser do work even when the value is the same, and some of Alpaca's DOM
+     * "sync" methods are called more than once per field.  Reading is much cheaper than writing.
+     *
+     * Like jQuery's attr(), an undefined value is ignored and a null value removes the attribute.
+     *
+     * @param el a DOM element or jQuery object
+     * @param name attribute name
+     * @param value attribute value
+     */
+    Alpaca.setAttrIfChanged = function(el, name, value)
+    {
+        if (!el || typeof(value) === "undefined")
+        {
+            return;
+        }
+
+        var nodes = el.nodeType ? [el] : el;
+        for (var i = 0; i < nodes.length; i++)
+        {
+            var node = nodes[i];
+            if (!node || node.nodeType !== 1)
+            {
+                continue;
+            }
+
+            if (value === null)
+            {
+                if (node.hasAttribute(name))
+                {
+                    node.removeAttribute(name);
+                }
+            }
+            else
+            {
+                var str = String(value);
+                if (node.getAttribute(name) !== str)
+                {
+                    node.setAttribute(name, str);
+                }
+            }
+        }
     };
 
     /**

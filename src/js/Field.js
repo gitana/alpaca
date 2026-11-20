@@ -838,13 +838,13 @@
         updateDOMElement: function()
         {
             // all fields get their path
-            this.field.attr("data-alpaca-field-path", this.getPath());
+            Alpaca.setAttrIfChanged(this.field, "data-alpaca-field-path", this.getPath());
 
             // all fields get their name
-            this.field.attr("data-alpaca-field-name", this.getName());
+            Alpaca.setAttrIfChanged(this.field, "data-alpaca-field-name", this.getName());
 
             // name should not appear on field
-            this.field.removeAttr("name");
+            Alpaca.setAttrIfChanged(this.field, "name", null);
         },
 
         /**
