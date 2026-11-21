@@ -49,6 +49,128 @@
         };
     }
 
+    // TIME SLICING
+    //
+    // Ticks run as microtasks, which is fast but means a long chain of them (such as rendering a large form, where
+    // every field is a tick) runs as one uninterrupted task.  The browser can't paint, show a spinner or respond to
+    // input until the whole chain is done.
+    //
+    // To avoid that, once ticks have been running for Alpaca.tickSliceMs, the remaining ticks are moved to a queue of
+    // regular (macro) tasks.  Each macro task runs ticks for up to Alpaca.tickSliceMs and then hands control back to
+    // the browser.  Ticks always run in the order they were scheduled: once the queue has anything in it, every new
+    // tick joins the back of it, and the queue is left once it has drained.
+    //
+    // Set Alpaca.tickSliceMs to 0 to turn this off and always use microtasks.
+    Alpaca.tickSliceMs = 16;
+
+    var now = (typeof(performance) !== "undefined" && typeof(performance.now) === "function") ? function() {
+        return performance.now();
+    } : function() {
+        return Date.now();
+    };
+
+    // a gap this long between ticks means the previous run of ticks ended and a new slice starts
+    var SLICE_IDLE_GAP_MS = 8;
+
+    var sliceStart = 0;
+    var lastTickAt = 0;
+
+    var macroQueue = [];
+    var macroHead = 0;
+    var pumpScheduled = false;
+    var macroChannel = null;
+
+    var schedulePump = function()
+    {
+        if (pumpScheduled) {
+            return;
+        }
+        pumpScheduled = true;
+
+        // a message channel avoids the minimum delay browsers put on nested timeouts
+        if (typeof(MessageChannel) !== "undefined")
+        {
+            if (!macroChannel)
+            {
+                macroChannel = new MessageChannel();
+                macroChannel.port1.onmessage = pump;
+            }
+            macroChannel.port2.postMessage(null);
+        }
+        else
+        {
+            setTimeout(pump, 0);
+        }
+    };
+
+    var enqueueMacro = function(job)
+    {
+        macroQueue.push(job);
+        schedulePump();
+    };
+
+    var pump = function()
+    {
+        pumpScheduled = false;
+        sliceStart = lastTickAt = now();
+
+        while (macroHead < macroQueue.length)
+        {
+            var job = macroQueue[macroHead];
+            macroQueue[macroHead++] = null;
+
+            try
+            {
+                job();
+            }
+            catch (e)
+            {
+                // report it, but don't let it strand the ticks queued behind this one
+                setTimeout(function() {
+                    throw e;
+                }, 0);
+            }
+
+            lastTickAt = now();
+            if (lastTickAt - sliceStart >= Alpaca.tickSliceMs)
+            {
+                break;
+            }
+        }
+
+        if (macroHead >= macroQueue.length)
+        {
+            macroQueue = [];
+            macroHead = 0;
+        }
+        else
+        {
+            schedulePump();
+        }
+    };
+
+    // whether a tick should go through the macro queue rather than run as a microtask
+    var shouldYield = function()
+    {
+        var slice = Alpaca.tickSliceMs;
+        if (!(slice > 0) || slice === Infinity) {
+            return false;
+        }
+
+        // keep order: anything scheduled while there is a backlog goes behind it
+        if (macroHead < macroQueue.length) {
+            return true;
+        }
+
+        var t = now();
+        if (t - lastTickAt > SLICE_IDLE_GAP_MS) {
+            sliceStart = t;
+        }
+        lastTickAt = t;
+
+        return (t - sliceStart) >= slice;
+    };
+
     var ticks = new Set()
 
     Alpaca.nextTick = Alpaca.nextTick || function (fn, delayMs)
@@ -57,7 +179,12 @@
 
         if (typeof(delayMs) === "undefined" || delayMs === null || delayMs <= 0)
         {
-            tick = runMicrotask(function()
+            // cancellable like the timeouts below, since a tick that waits in the macro queue can now run after
+            // other things have happened
+            var token = { cancelled: false };
+            tick = token;
+
+            var execute = function()
             {
                 try
                 {
@@ -65,9 +192,36 @@
                 }
                 finally
                 {
-                    ticks.delete(tick);
+                    ticks.delete(token);
                 }
-            });
+            };
+
+            var executeFromQueue = function()
+            {
+                if (token.cancelled)
+                {
+                    ticks.delete(token);
+                    return;
+                }
+                execute();
+            };
+
+            if (shouldYield())
+            {
+                enqueueMacro(executeFromQueue);
+            }
+            else
+            {
+                runMicrotask(function()
+                {
+                    // the time slice may have run out while this was waiting its turn in the microtask queue
+                    if (shouldYield()) {
+                        enqueueMacro(executeFromQueue);
+                    } else {
+                        execute();
+                    }
+                });
+            }
         }
         else
         {
@@ -94,7 +248,11 @@
     {
         for (var tick of ticks)
         {
-            clearTimeout(tick);
+            if (tick && typeof(tick) === "object" && "cancelled" in tick) {
+                tick.cancelled = true;
+            } else {
+                clearTimeout(tick);
+            }
         }
 
         ticks.clear();

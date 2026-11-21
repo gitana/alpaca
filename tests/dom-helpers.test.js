@@ -105,3 +105,78 @@ describe("container item markers", () => {
         expect(field.find("> div[style='clear:both;']").length).toBe(1);
     });
 });
+
+describe("Alpaca.nextTick time slicing", () => {
+
+    const busy = (ms) => {
+        const end = performance.now() + ms;
+        while (performance.now() < end) { /* spin */ }
+    };
+    const until = async (fn, timeout = 5000) => {
+        const start = Date.now();
+        while (!fn()) {
+            if (Date.now() - start > timeout) { throw new Error("timed out"); }
+            await new Promise((r) => setTimeout(r, 2));
+        }
+    };
+
+    it("runs every tick in order and lets other work in between", async () => {
+        const { Alpaca } = createAlpaca({ flavor: "bootstrap" });
+        Alpaca.tickSliceMs = 4;
+
+        const order = [];
+        let ranAfter = -1;
+        setTimeout(() => { ranAfter = order.length; }, 0);
+
+        for (let i = 0; i < 200; i++) {
+            Alpaca.nextTick(() => {
+                order.push(i);
+                busy(0.5);
+                // a tick that schedules another one must not jump the queue
+                if (i === 10) { Alpaca.nextTick(() => order.push("late")); }
+            });
+        }
+        await until(() => order.length === 201);
+
+        expect(order.filter((x) => x !== "late")).toEqual(Array.from({ length: 200 }, (_, i) => i));
+        expect(order[order.length - 1]).toBe("late");
+        // the timer got to run partway through, rather than after all 200 ticks
+        expect(ranAfter).toBeGreaterThan(0);
+        expect(ranAfter).toBeLessThan(200);
+    });
+
+    it("runs ticks as microtasks when slicing is turned off", async () => {
+        const { Alpaca } = createAlpaca({ flavor: "bootstrap" });
+        Alpaca.tickSliceMs = 0;
+
+        let ranAfter = -1;
+        let count = 0;
+        setTimeout(() => { ranAfter = count; }, 0);
+        for (let i = 0; i < 100; i++) {
+            Alpaca.nextTick(() => { count++; busy(0.3); });
+        }
+        await until(() => count === 100);
+
+        // the timer only got to run once every tick had finished
+        expect(ranAfter).toBe(100);
+    });
+
+    it("cancels ticks waiting in the queue with clearTasks", async () => {
+        const { Alpaca } = createAlpaca({ flavor: "bootstrap" });
+        Alpaca.tickSliceMs = 2;
+
+        let count = 0;
+        for (let i = 0; i < 300; i++) {
+            Alpaca.nextTick(() => { count++; busy(0.5); });
+        }
+        // let the first slice run, then cancel what is still waiting
+        await new Promise((r) => setTimeout(r, 0));
+        Alpaca.clearTasks();
+        const atCancel = count;
+        await new Promise((r) => setTimeout(r, 50));
+
+        expect(atCancel).toBeGreaterThan(0);
+        expect(atCancel).toBeLessThan(300);
+        expect(count).toBe(atCancel);
+    });
+});
