@@ -1,7 +1,7 @@
 {
   "name": "alpaca",
   "description": "Alpaca provides the easiest way to generate web forms on top of JSON Schema, jQuery and Bootstrap.",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
